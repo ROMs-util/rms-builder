@@ -85,7 +85,8 @@ function Test-Manifest {
             $packageDeps = @($config.dependencies)
         }
 
-        $depRegex = "^[a-z0-9-]+(?::(\^|~|>=|>|<=|<|=)?\s*\d+(?:\.\d+)?(?:\.\d+)?(?:-.+)?)?$"
+        # Name portion matches the engine's Get-SafeName allowlist
+        $depRegex = "^[A-Za-z0-9][A-Za-z0-9._-]*(?::(\^|~|>=|>|<=|<|=)?\s*\d+(?:\.\d+)?(?:\.\d+)?(?:-.+)?)?$"
         foreach ($d in $packageDeps) {
             if ($d -notmatch $depRegex) {
                 Write-Log "Invalid dependency syntax: '$d'. Use 'name' or 'name:^1.2.0'." "ERROR"
