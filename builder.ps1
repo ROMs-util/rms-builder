@@ -21,7 +21,9 @@ elseif ($flags -contains "-vv") { $global:VerboseLevel = 2 }
 elseif ($flags -contains "-v" -or $flags -contains "--verbose") { $global:VerboseLevel = 1 }
 
 # Legacy flag compatibility
-$global:Verbose = ($global:VerboseLevel -gt 0)
+# $global:Verbose removed here - set but never read
+# anywhere in this repo (grep-confirmed). $global:VerboseLevel (set just above)
+# is the real, actively-used verbosity value - use that instead.
 
 # Out Parameter (Manual detection for flag pattern)
 $outIdx = [array]::IndexOf($args, "-out")
@@ -36,6 +38,14 @@ $libPath = Join-Path $PSScriptRoot "lib"
 . (Join-Path $libPath "help.ps1")
 . (Join-Path $libPath "validator.ps1")
 . (Join-Path $libPath "bundler.ps1")
+
+# A '-out' flag whose next token is missing or is another flag carried no path:
+# ignore it loudly instead of silently building somewhere else (or failing on a
+# folder named like the next flag).
+if ($outIdx -ge 0 -and ($args.Count -le ($outIdx + 1) -or "$($args[$outIdx + 1])".StartsWith("-"))) {
+    Write-Log "'-out' flag given with no path after it - ignoring, using default output location." "WARN"
+    $out = $null
+}
 
 # ---------------------------------------------
 # IDENTITY DISCOVERY
