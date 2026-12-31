@@ -26,6 +26,8 @@ function Show-Help {
 
     Write-Host "OPTIONS:" -ForegroundColor Yellow
     Write-Host "  -out <path>        Custom output directory for the .rms file."
+    Write-Host "  -sign <key.xml>    Sign the package with this PRIVATE key file (needs -pubkey)."
+    Write-Host "  -pubkey <key.xml>  The matching PUBLIC key file. Written next to the package as <name>.rms.pub."
     Write-Host "  -v, --verbose      Show detailed logging (-v, -vv, -vvv)."
     Write-Host "  --help             Show this help menu."
     Write-Host ""
