@@ -34,7 +34,7 @@ function Invoke-Bundler {
     }
 
     # Add listed files with SMART EXCLUSION
-    $ignoredPatterns = @(".git", ".vscode", "builder.ps1", "builder.bat", "test")
+    $ignoredPatterns = @(".git", ".vscode", "builder.ps1", "builder.bat")
 
     Write-Log "Initializing smart file collection..." "DEBUG"
     foreach ($file in $config.files) {
@@ -44,6 +44,18 @@ function Invoke-Bundler {
                 $skip = $true
                 Write-Log "Smart Exclusion: Skipping prohibited pattern [$pattern] found in '$file'" "DEBUG"
                 break
+            }
+        }
+
+        # "test"/"tests" are checked separately from the four exact-name patterns above,
+        # as a path SEGMENT rather than a bare substring - the old
+        # combined check silently dropped any file whose path contained "test" anywhere,
+        # e.g. "latest.txt", "attestation.json", "contest-rules.md".
+        if (-not $skip) {
+            $normalized = "/$($file.Replace('\','/'))/"
+            if ($normalized -like "*/test/*" -or $normalized -like "*/tests/*") {
+                $skip = $true
+                Write-Log "Smart Exclusion: Skipping 'test'/'tests' path segment found in '$file'" "DEBUG"
             }
         }
 
@@ -98,6 +110,12 @@ function Invoke-Bundler {
     } catch {
         if ($zip) { $zip.Dispose() }
         Write-Log "Failed to build package: $_" "ERROR"
+        # Dispose() still finalizes whatever entries were already written - delete
+        # the incomplete file so a failed build can't look like a real package.
+        if (Test-Path $targetPath) {
+            Write-Log "Removing incomplete package artifact: $targetPath" "WARN"
+            Remove-Item $targetPath -Force -ErrorAction SilentlyContinue
+        }
         throw $_
     }
 }
