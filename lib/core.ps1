@@ -5,14 +5,11 @@ $global:ROMs_ROOT       = "C:\roms"
 $global:ROMs_LOGS       = "$global:ROMs_ROOT\logs"
 $global:ROMs_MASTER_LOG = "$global:ROMs_LOGS\roms.log"
 
-$global:ROMs_TEMP       = "$global:ROMs_ROOT\temp"
-
-# Architecture Detection (PowerShell Version Aware)
-$global:ROMs_ARCH = if ($PSVersionTable.PSVersion.Major -ge 6) {
-    [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-} else {
-    $env:PROCESSOR_ARCHITECTURE
-}
+# $global:ROMs_TEMP and $global:ROMs_ARCH removed here -
+# both set but never read anywhere in this repo (grep-confirmed), leftover
+# copy-paste from the manager/engine template this repo was split from. If this
+# repo ever needs the running machine's architecture or a temp folder, redeclare
+# fresh rather than reviving these - nothing currently depends on either name.
 
 # ---------------------------------------------
 # LOGGING SYSTEM
