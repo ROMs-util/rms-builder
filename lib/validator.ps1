@@ -37,6 +37,35 @@ function Test-Manifest {
     Write-Log "Mandatory structural fields verified: $($requiredFields -join ', ')" "DEBUG"
     Write-Log "Architecture target identified as: $($config.architecture)" "DEBUG"
 
+    # commandName must be a plain identifier token (mirrors the engine's Get-SafeName
+    # allowlist) - this is the earliest point in the pipeline a
+    # bad value can be caught, before it is ever zipped into a distributable package.
+    $safeNamePattern = '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+    if ($config.commandName -notmatch $safeNamePattern) {
+        Write-Log "Strict Validation Failed: 'commandName' ($($config.commandName)) must match $safeNamePattern (no spaces or path separators)." "ERROR"
+        return $false
+    }
+    Write-Log "commandName format verified: $($config.commandName)" "DEBUG"
+
+    # name/architecture feed $packageName / $targetPath in the bundler: plain tokens only.
+    # Unvalidated, a crafted value escapes the output folder via ".." the same way an
+    # unvalidated 'files' entry escapes the project root - and the bundler unconditionally
+    # deletes whatever already exists at the output path before rebuilding it, so an escaped
+    # output path becomes a delete of a file of the manifest author's choosing.
+    foreach ($pathField in @("name", "architecture")) {
+        if ($config.$pathField -notmatch $safeNamePattern) {
+            Write-Log "Strict Validation Failed: '$pathField' ($($config.$pathField)) must match $safeNamePattern - it is used to build the output filename." "ERROR"
+            return $false
+        }
+    }
+    # version: the SemVer 2.0 grammar the manager parses. Only 0-9 A-Z a-z . + -
+    # are allowed, so it cannot carry a path separator into the output filename.
+    $semVerPattern = '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
+    if ("$($config.version)" -notmatch $semVerPattern) {
+        Write-Log "Strict Validation Failed: 'version' ($($config.version)) must be SemVer 2.0, for example 1.2.3, 1.2.3-beta.1 or 1.2.3+build.5." "ERROR"
+        return $false
+    }
+
     # Verify Files Array
     if ($config.files.Count -eq 0) {
         Write-Log "Manifest 'files' array is empty. Nothing to pack." "ERROR"
@@ -87,6 +116,20 @@ function Test-FileIntegrity {
         $fullPath = Join-Path $projectRoot $file
         if (-not (Test-Path $fullPath)) {
             Write-Log "Missing required file: $file" "ERROR"
+            $missingCount++
+            continue
+        }
+        # Containment: the resolved path must stay inside $projectRoot. Join-Path
+        # does not collapse ".." segments, so without this check a manifest "files"
+        # entry such as "..\..\..\Users\me\.ssh\id_rsa" resolves and passes Test-Path,
+        # then gets silently read and zipped by Invoke-Bundler under its own literal
+        # absolute path as the entry name.
+        $resolvedFull = [System.IO.Path]::GetFullPath($fullPath)
+        # Trailing separator appended before the prefix check so "C:\build\myapp2\.."
+        # can't false-positive-match a root of "C:\build\myapp" (classic prefix-check bug).
+        $rootFull = [System.IO.Path]::GetFullPath($projectRoot).TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
+        if (-not $resolvedFull.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Write-Log "Manifest 'files' entry escapes project root: '$file' -> '$resolvedFull'" "ERROR"
             $missingCount++
         }
     }
