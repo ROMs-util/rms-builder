@@ -8,9 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 ## [Unreleased] - 2026-06-11
+### Security
+- **Validate manifest field formats before building**: `lib/validator.ps1` - `commandName`, `name` and `architecture` must be plain identifier tokens and `version` must be SemVer 2.0 (the grammar the manager parses, so `1.0.0+build.42` stays valid). Unvalidated, a crafted value turned a build into a deletion or write outside the output folder.
+- **Contain manifest `files` entries to the project root**: `lib/validator.ps1` - a `..` entry passed the existence test and was silently zipped into the package under its absolute path, exfiltrating any file the build process could read.
+- **Sign packages with the author key**: `builder.ps1`, `lib/bundler.ps1` - `-sign <private.xml> -pubkey <public.xml>` signs the exact package bytes and publishes the canonical public key as `.rms.pub`; keys are validated before anything is built and a signing failure exits 1 with a do-not-publish message.
+
+### Fixed
+- **A failed build no longer leaves an incomplete package**: `lib/bundler.ps1` - the partially written `.rms` at the real output path is removed, so a failed build cannot look like a package.
+- **`test` matches as a path segment, not a substring**: `lib/bundler.ps1` - `latest.txt`, `attestation.json` and similar files are packed again; `tests/` folders stay excluded, and a top-level file literally named `test.ps1` is packed when listed.
+- **Dependency names follow the engine's allowlist**: `lib/validator.ps1` - dots and underscores are accepted and a leading hyphen is refused.
+- **`-out` with no path warns instead of misbehaving**: `builder.ps1` - a missing next token or another flag no longer builds into a folder named like the flag.
+- **Start pwsh 7 from the launcher**: `builder.bat` - no launch site uses Windows PowerShell 5.1.
+- **Dead globals removed**: `builder.ps1`, `lib/core.ps1` - the never-read verbosity boolean, temp path and architecture detection.
+
 ### Added
-- **SemVer Symbol Support**:
-  - **Explicit Equality:** Updated the manifest validator to support the `=` operator in dependency strings (e.g., `helper:=1.0.0`). This enables strict version pinning as part of the SemVer hardening initiative.
+- `tests/Test-Builder.ps1`: validator and bundler suite (15 checks) covering field formats, containment, segment exclusion, failed-build cleanup and dependency names.
+- `Invoke-Bundler` returns the full path of the built package.
+
+### Changed
+- A top-level file named `test.ps1` is now packed if the manifest lists it (listing a file is an explicit request to ship it).
+
 
 ## [0.1.0] - 2026-05-31
 ### Added
