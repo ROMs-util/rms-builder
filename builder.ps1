@@ -21,12 +21,23 @@ elseif ($flags -contains "-vv") { $global:VerboseLevel = 2 }
 elseif ($flags -contains "-v" -or $flags -contains "--verbose") { $global:VerboseLevel = 1 }
 
 # Legacy flag compatibility
-$global:Verbose = ($global:VerboseLevel -gt 0)
+# $global:Verbose removed here - set but never read
+# anywhere in this repo (grep-confirmed). $global:VerboseLevel (set just above)
+# is the real, actively-used verbosity value - use that instead.
 
 # Out Parameter (Manual detection for flag pattern)
 $outIdx = [array]::IndexOf($args, "-out")
 if ($outIdx -lt 0) { $outIdx = [array]::IndexOf($args, "--out") }
 $out = if ($outIdx -ge 0 -and $args.Count -gt ($outIdx + 1)) { $args[$outIdx + 1] } else { $null }
+
+# Signing flags: -sign <private_key.xml> and -pubkey <public_key.xml>. Same manual detection as -out.
+# A value that starts with "-" is another flag, not a path, so it is not taken as the value.
+$signIdx = [array]::IndexOf($args, "-sign")
+if ($signIdx -lt 0) { $signIdx = [array]::IndexOf($args, "--sign") }
+$signKey = if ($signIdx -ge 0 -and $args.Count -gt ($signIdx + 1) -and -not "$($args[$signIdx + 1])".StartsWith("-")) { $args[$signIdx + 1] } else { $null }
+$pubKeyIdx = [array]::IndexOf($args, "-pubkey")
+if ($pubKeyIdx -lt 0) { $pubKeyIdx = [array]::IndexOf($args, "--pubkey") }
+$pubKeyPath = if ($pubKeyIdx -ge 0 -and $args.Count -gt ($pubKeyIdx + 1) -and -not "$($args[$pubKeyIdx + 1])".StartsWith("-")) { $args[$pubKeyIdx + 1] } else { $null }
 
 # ---------------------------------------------
 # LOAD MODULES
@@ -36,6 +47,14 @@ $libPath = Join-Path $PSScriptRoot "lib"
 . (Join-Path $libPath "help.ps1")
 . (Join-Path $libPath "validator.ps1")
 . (Join-Path $libPath "bundler.ps1")
+
+# A '-out' flag whose next token is missing or is another flag carried no path:
+# ignore it loudly instead of silently building somewhere else (or failing on a
+# folder named like the next flag).
+if ($outIdx -ge 0 -and ($args.Count -le ($outIdx + 1) -or "$($args[$outIdx + 1])".StartsWith("-"))) {
+    Write-Log "'-out' flag given with no path after it - ignoring, using default output location." "WARN"
+    $out = $null
+}
 
 # ---------------------------------------------
 # IDENTITY DISCOVERY
@@ -49,6 +68,25 @@ if ($inputPath) { Write-Log "Input Path: $inputPath" "RAW" }
 if ($help -or -not $inputPath) {
     Show-Help
     exit 0
+}
+
+# Signing flags: -sign and -pubkey must be given together, each with an existing file.
+# Checked here, before anything is built, so a typo cannot produce an unsigned package.
+if ($args -contains "-sign" -or $args -contains "--sign" -or $args -contains "-pubkey" -or $args -contains "--pubkey") {
+    if (-not $signKey -or -not $pubKeyPath) {
+        Write-Log "-sign <private_key.xml> and -pubkey <public_key.xml> must be given together, each followed by a file path." "ERROR"
+        exit 1
+    }
+    if ($inputPath -eq $signKey -or $inputPath -eq $pubKeyPath) {
+        Write-Log "Put -sign and -pubkey AFTER the package path: builder <inputPath> -sign <key> -pubkey <key>." "ERROR"
+        exit 1
+    }
+    foreach ($keyFile in @($signKey, $pubKeyPath)) {
+        if (-not (Test-Path -LiteralPath $keyFile -PathType Leaf)) {
+            Write-Log "Key file not found: $keyFile" "ERROR"
+            exit 1
+        }
+    }
 }
 
 # Resolve Source Path
@@ -97,10 +135,21 @@ if (-not (Test-FileIntegrity -config $config -projectRoot $projectRoot)) { exit 
 
 # 3. Bundle
 try {
-    Invoke-Bundler -config $config -projectRoot $projectRoot -outputPath $finalOutput
+    $builtFile = Invoke-Bundler -config $config -projectRoot $projectRoot -outputPath $finalOutput
 } catch {
     Write-Log "Build failed." "ERROR"
     exit 1
+}
+
+# 4. Sign. Only when -sign/-pubkey were given (and already checked above).
+if ($signKey) {
+    try {
+        if (-not $builtFile -or -not (Test-Path -LiteralPath $builtFile -PathType Leaf)) { throw "The bundler did not return the path of the built package." }
+        Add-RomsFileSignature -FilePath $builtFile -PrivateKeyPath $signKey -PublicKeyPath $pubKeyPath
+    } catch {
+        Write-Log "Signing failed: $($_.Exception.Message). The package was built but is NOT signed - do not publish it." "ERROR"
+        exit 1
+    }
 }
 
 Write-Log "-----------------------------------------------------"
