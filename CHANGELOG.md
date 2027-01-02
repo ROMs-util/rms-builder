@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 ## [Unreleased] - 2026-06-11
+
+## [v0.2.0] - 2027-01-02
 ### Security
 - **Validate manifest field formats before building**: `lib/validator.ps1` - `commandName`, `name` and `architecture` must be plain identifier tokens and `version` must be SemVer 2.0 (the grammar the manager parses, so `1.0.0+build.42` stays valid). Unvalidated, a crafted value turned a build into a deletion or write outside the output folder.
 - **Contain manifest `files` entries to the project root**: `lib/validator.ps1` - a `..` entry passed the existence test and was silently zipped into the package under its absolute path, exfiltrating any file the build process could read.
